@@ -1,0 +1,36 @@
+id: awesome-remote-job
+pack: jobs
+title: awesome-remote-job — remote-first companies and remote job boards
+upstream:
+  name: awesome-remote-job (lukasz-madon)
+  bulk_url: https://raw.githubusercontent.com/lukasz-madon/awesome-remote-job/master/README.md
+  version_scheme: git-commit       # upstream has no releases; version = master HEAD commit sha
+  cadence: monthly                 # slow-moving curated list; caller workflow polls 12th+19th monthly
+  cron: "17 6 12,19 * *"
+license:
+  spdx_or_terms: CC0-1.0
+  tier: clean
+  attribution: "Lukasz Madon (CC0 waiver in the upstream README License section; attribution not legally required, kept as courtesy)"
+  license_file: LICENSES/clean/awesome-remote-job.txt
+ingest:
+  format_in: markdown
+  normalised: tsv                 # canonical TSV: table, section, ordinal, name, url, description
+  rules_generated: false
+snapshot:
+  builder_crate: crates/jobs-rulite
+  web_subset_tables: []           # all (two small tables; tiny source — see Q4 note in README)
+proof:
+  mode: byte-identical-regen      # canonical TSV regen byte-identical + exact-equal vs upstream README parse
+  golden_samples: 20
+measured:                         # probe 2026-12-18 (PROBE.md) + pack build 2026-12-18
+  upstream_version: d7c1d773841358f72212c4c1a123adff6af56c78
+  retrieved_at: 2026-12-18T18:19:20Z
+  rows: 321                       # remote_companies 232 + remote_job_boards 89 (74 boards + 15 aggregators)
+  total_numbered_entries_upstream: 519
+  upstream_bytes: 67391
+  upstream_sha256: 53cb059d10e6c20e33e7c490e88327aa222a7b0de2d6863629a94732952db26c
+  canonical_tsv_bytes: 49712
+  canonical_tsv_gzip9_bytes: 15383
+  canonical_tsv_brotli11_bytes: 12912
+  canonical_tsv_sha256: fdf0c6f36ac30ddfd423e575840a177af0115db3defc52b5ffd8ffd8e9f232c5
+  canonical_json_sha256: 2588789c978d30bf3b37d9965e6e3380881b18ceabea21c79acb957531cd6274

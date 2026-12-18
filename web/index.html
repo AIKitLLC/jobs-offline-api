@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- GitHub Pages demo — generalised from nhtsa rulite/wasm/demo (PR #77).
+     Contract: fetch the source's canonical TSV ONCE as a static file, then 100%
+     in-browser lookups, zero API calls. (WASM .ccol reader replaces the TSV fetch when
+     the tiny-source measurement in Q4 lands; the contract does not change.)
+     NOTE: Pages is not enabled for this repo yet; this is the staged demo source. -->
+<html lang="en"><head><meta charset="utf-8"><title>Jobs — offline demo</title></head>
+<body>
+  <h1>Jobs — offline, in your browser</h1>
+  <p id="measured">awesome-remote-job: 232 remote companies + 89 job boards · 49,712 B canonical (gzip-9 15,383 B) · proof 0 diff · data CC0</p>
+  <label>Table <select id="table">
+    <option value="remote_companies">remote_companies — look up a company (e.g. GitLab)</option>
+    <option value="remote_job_boards">remote_job_boards — look up a job board (e.g. We Work Remotely)</option>
+  </select></label>
+  <input id="q" placeholder="GitLab"><button id="go">Look up</button>
+  <pre id="out"></pre>
+  <script type="module" src="./app.js"></script>
+</body></html>

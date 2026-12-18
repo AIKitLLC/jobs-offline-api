@@ -1,0 +1,98 @@
+name: _reusable-update (one source)
+
+# Modelled by merging three real nhtsa pieces:
+#   - .github/workflows/vpic-data.yml (main): schedule + dispatch, ingest -> change
+#     detect -> gates -> tests -> PR
+#   - docs/UPGRADE_MONTHLY.md (PR #75): schema-diff STOP gate, row-delta >5% flag
+# Flow (plan SS4): fetch -> checksum changed? (vs current snapshot manifest) ->
+#   ingest (python3 scripts/ingest-<source>.py) -> schema-diff gate ->
+#   PROOF GATE 0-diff vs the freshly fetched upstream -> bench ->
+#   bump-version (new manifest dir + CHANGELOG) -> open update PR via gh.
+# This workflow NEVER merges and NEVER publishes: it opens the update PR (plan SS7 gate).
+#
+# BUILD STEP GATED (Q4 — issue #3): `pnpm build:data` does not exist and the
+# cargo CLI is a skeleton exiting 2 until the rulite .ccol reader is wired for
+# tiny sources. Until Q4 lands, the shipped artifact is the canonical TSV and
+# the "snapshot" step is bump-version writing the versioned manifest dir.
+# Do NOT re-add a build step that cannot run.
+
+on:
+  workflow_call:
+    inputs:
+      source:        {required: true, type: string}
+      bulk_url:      {required: true, type: string}
+      cadence:       {required: true, type: string}   # daily|weekly|monthly|quarterly|annual|irregular|static
+      rules_generated: {required: false, type: boolean, default: false}
+    outputs:
+      changed: {value: "${{ jobs.update.outputs.changed }}"}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    # contents: write — the final step pushes the data/<source>-<version> branch.
+    permissions: {contents: write, issues: write, pull-requests: write}
+    outputs: {changed: "${{ steps.change.outputs.changed }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Install bench dependency (bench.sh imports python brotli)
+        run: python3 -m pip install brotli
+
+      - name: Fetch upstream + checksum (change detection vs current manifest)
+        id: change
+        run: |
+          ./scripts/fetch-source.sh "${{ inputs.source }}"
+          new_sha="$(cut -d' ' -f1 build/downloads/${{ inputs.source }}/*.sha256)"
+          cur_manifest="$(ls snapshots/${{ inputs.source }}/*/manifest.json | sort -V | tail -n 1)"
+          cur_sha="$(jq -r '.tables[0].upstream_sha256' "$cur_manifest")"
+          echo "fetched upstream sha256: $new_sha"
+          echo "current snapshot ($cur_manifest) upstream sha256: $cur_sha"
+          if [ "$new_sha" = "$cur_sha" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; echo "no change — stop (plan SS4)"
+          else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Ingest -> normalised canonical TSV (python; the .py scripts are the proven ones)
+        if: steps.change.outputs.changed == 'true'
+        run: python3 "scripts/ingest-${{ inputs.source }}.py"
+
+      - name: Schema diff gate (UPGRADE_MONTHLY step 2 — STOP on column shape change, flag row delta >5%)
+        if: steps.change.outputs.changed == 'true'
+        run: ./scripts/schema-diff.sh "${{ inputs.source }}"
+
+      - name: PROOF GATE — 0 diff vs freshly fetched upstream, or stop + [proof-fail] issue
+        if: steps.change.outputs.changed == 'true'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          if ! ./scripts/verify-proof.sh "${{ inputs.source }}" --upstream-dir build/downloads; then
+            gh issue create --title "[proof-fail] ${{ inputs.source }} update $(date -u +%F)" \
+              --body "Proof gate failed — release blocked. See workflow run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            exit 1
+          fi
+
+      - name: Bench (size deltas; bench.sh measures the canonical TSVs in data/)
+        if: steps.change.outputs.changed == 'true'
+        run: ./scripts/bench.sh "${{ inputs.source }}" > bench.json
+
+      - name: Version + changelog (new snapshot manifest dir + CHANGELOG entry)
+        id: bump
+        if: steps.change.outputs.changed == 'true'
+        run: ./scripts/bump-version.sh "${{ inputs.source }}"
+
+      - name: Open update PR (real PR; head freezes once opened — plan SS7; never auto-merge)
+        if: steps.change.outputs.changed == 'true'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          version="${{ steps.bump.outputs.version }}"
+          branch="data/${{ inputs.source }}-${version}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "data/${{ inputs.source }}/canonical.tsv" \
+                  "snapshots/${{ inputs.source }}/${version}/manifest.json" CHANGELOG.md
+          git commit -m "data(${{ inputs.source }}): update to ${version} (auto-update; proof 0 diff vs upstream)"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "data(${{ inputs.source }}): update to ${version}" \
+            --body "Automated upstream update opened by the _reusable-update workflow (run ${{ github.run_id }}). Proof gate passed with 0 diff against the freshly fetched upstream — see the workflow log. Review and merge via the normal gate; the head is frozen once opened. Never auto-merged."
+          echo "Update PR opened on branch $branch — merge only via review gate."
